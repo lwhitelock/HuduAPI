@@ -24,10 +24,13 @@ Calling this cmdlet also writes detailed diagnostics to log files in -Path. Sett
 The body prints without a log directory; full diagnostic details remain available through `-Verbose`.
 
 `SkipRetry` and `ErrorMode` share the session settings used by `Set-HuduRequestOption`.
-Only explicitly supplied request options are changed. Updating the path or color preserves the current retry and error modes.
+The two migration presets are `-SkipRetry $true` for silent skipping and `-SkipRetry $false` for normal logging and retries.
+Setting SkipRetry explicitly selects Silent when true and Continue when false, replacing any previous error mode.
+Supplying ErrorMode in the same call overrides that preset; use `-SkipRetry $false -ErrorMode Throw` for catchable failures.
+Updating only the path or color preserves the current retry and error modes.
 With `-SkipRetry $true`, failure output, logging, error-stream emission, and throwing are suppressed, including explicitly configured Throw.
 Skipped requests effectively use ErrorMode Silent. Rate-limited requests still wait and retry once, without printing a sleep notice.
-The saved policy resumes when skipping is disabled.
+Setting `-SkipRetry $false` without ErrorMode restores Continue, even if Silent or Throw was previously selected.
 This preserves the quiet default behavior used for expected failures such as duplicate relations.
 
 `-ErrorMode Continue` is the default: it prints the failure body, emits the final error with an explicit Continue action, and returns null.
@@ -47,10 +50,24 @@ Logs failed requests under the local application data folder, in a folder named 
 
 ### Example 2
 ```powershell
-Set-HapiErrorsDirectory -Path './hudu-errors' -ErrorMode Throw | Out-Null
+Set-HapiErrorsDirectory -Path './hudu-errors' -SkipRetry $true | Out-Null
+Set-HapiErrorsDirectory -SkipRetry $false | Out-Null
 ```
 
-Enables detailed log files and catchable request failures. Use `-ErrorMode Continue` to restore default behavior.
+Switches from quiet skipping to normal console/file diagnostics and retries. Failed requests remain non-terminating.
+
+### Example 3
+```powershell
+Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode Throw | Out-Null
+try {
+    Get-HuduCompanies -Id 42
+} catch {
+    Write-Warning $_.Exception.Message
+}
+Set-HapiErrorsDirectory -SkipRetry $false | Out-Null
+```
+
+Enables catchable failures after retries, then restores normal migration behavior.
 
 ## PARAMETERS
 
@@ -88,6 +105,7 @@ Accept wildcard characters: False
 ### -skipRetry
 Do not retry a failed request (other than a rate-limited one), and suppress failure output, logging, emitted errors, and throwing.
 Uses the same setting as `Set-HuduRequestOption -SkipRetry`. Omission preserves the current setting.
+Setting true selects Silent; setting false restores Continue, unless ErrorMode is explicitly supplied in the same call.
 
 ```yaml
 Type: Boolean
@@ -105,7 +123,8 @@ Accept wildcard characters: False
 `Continue` prints failure details, emits a non-terminating error, and returns null.
 `Silent` suppresses failure diagnostics and logging while retaining retries. `Throw` raises the final error.
 Applies after retries and to 404 responses. Skip options override every mode with Silent.
-Omission preserves the current setting.
+Omission preserves the current setting unless SkipRetry is explicitly supplied: true selects Silent and false restores Continue.
+An explicit ErrorMode overrides that preset. SkipRetry true still suppresses errors regardless of the chosen mode.
 
 ```yaml
 Type: String

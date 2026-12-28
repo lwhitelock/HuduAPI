@@ -233,7 +233,8 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
     }
 
     It 'preserves the final HTTP status and body when throwing after retries' {
-        Set-HuduRequestOption -ErrorMode Throw | Out-Null
+        Set-HapiErrorsDirectory -Path $script:logs -SkipRetry $true | Out-Null
+        Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode Throw | Out-Null
         $script:server.Enqueue(500, '{"error":"temporary failure"}')
         $script:server.Enqueue(422, '{"error":"final validation failure"}')
         $caught = $null
@@ -243,6 +244,7 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
         [int]$caught.Exception.Response.StatusCode | Should -Be 422
         $caught.ErrorDetails.Message | Should -Match 'final validation failure'
         $script:server.Requests.Count | Should -Be 2
+        @(Get-ChildItem $script:logs -Filter '*.log').Count | Should -Be 2
     }
 
     It 'suppresses diagnostics while retaining retries in Silent mode through a public command' {
@@ -264,7 +266,8 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
         @(Get-ChildItem $script:logs -Filter '*.log').Count | Should -Be 0
     }
 
-    It 'quietly skips duplicate relations and restores retries using an existing migration pattern' {
+    It 'quietly skips duplicate relations then restores logged retries using an existing migration pattern' {
+        Set-HuduRequestOption -ErrorMode Throw | Out-Null
         Set-HapiErrorsDirectory -Path $script:logs -skipRetry $true | Out-Null
         $script:server.Enqueue(422, '{"error":"Validation failed","details":["Fromable Can\u0027t create duplicate relations"]}')
         New-HuduRelation -FromableType Asset -FromableID 10 -ToableType Asset -ToableID 20 -ErrorAction Stop | Should -BeNullOrEmpty
@@ -273,6 +276,18 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
         @(Get-ChildItem $script:logs -Filter '*.log').Count | Should -Be 0
         Should -Invoke Write-Host -ModuleName HuduAPI -Times 0 -Exactly
         $script:server.Requests.Count | Should -Be 1
+
+        (Set-HuduRequestOption).ErrorMode | Should -Be 'Continue'
+        $script:server.Enqueue(500, '{"error":"first migration failure"}')
+        $script:server.Enqueue(500, '{"error":"final migration failure"}')
+        $output = @(Get-HuduCompanies -Id 42 -ErrorAction Stop 2>&1)
+        $requestErrors = @($output | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+        $requestErrors.Count | Should -Be 1
+        $requestErrors[0].ErrorDetails.Message | Should -Match 'final migration failure'
+        $script:server.Requests.Count | Should -Be 3
+        @(Get-ChildItem $script:logs -Filter '*.log').Count | Should -Be 2
+        Should -Invoke Write-Host -ModuleName HuduAPI -Times 1 -Exactly -ParameterFilter { $Object -match 'first migration failure' }
+        Should -Invoke Write-Host -ModuleName HuduAPI -Times 1 -Exactly -ParameterFilter { $Object -match 'final migration failure' }
     }
 
     It 'reconnects after the server closes a connection' {

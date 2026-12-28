@@ -8,8 +8,8 @@ function Set-HuduRequestOption {
     Hudu had already created the record (for example a timeout) then creates it a second time; -SkipPostRetry turns the
     retry off for POST requests only. -SkipRetry skips retries for all methods, using the same setting as
     Set-HapiErrorsDirectory -SkipRetry. Skipped failures are not printed, logged, emitted, or thrown,
-    even when ErrorMode Throw is configured. Disabling the skip option restores
-    the configured error policy.
+    even when ErrorMode Throw is configured. Setting SkipRetry explicitly selects Silent when true and
+    Continue when false, unless ErrorMode is also supplied. SkipPostRetry only affects POST retry behavior.
 
     By default, failed requests print the response body (or exception message), emit the final error using
     Write-Error -ErrorAction Continue, and return null after retries. An inherited Stop preference or an outer
@@ -20,7 +20,8 @@ function Set-HuduRequestOption {
     A rate-limited request waits until the next rate limit window starts (plus a few seconds of jitter), then is retried.
     Windows are -RateLimitWindowSeconds long, counted from midnight.
 
-    Only the options passed are changed. The current options are returned.
+    Omitted options retain their values, except ErrorMode follows an explicitly supplied SkipRetry unless
+    ErrorMode is also supplied. The current options are returned.
 
     .PARAMETER SkipPostRetry
     Do not retry a failed POST request, except rate-limited requests. Suppresses failure output and logging. Default: $false
@@ -33,6 +34,7 @@ function Set-HuduRequestOption {
 
     .PARAMETER SkipRetry
     Do not retry failed requests, except rate-limited requests. Suppresses failure output and logging. Default: $false
+    Selects Silent when true and restores Continue when false, unless ErrorMode is explicitly supplied.
 
     .PARAMETER ErrorMode
     Continue prints failure details, emits the final error with -ErrorAction Continue, and returns null.
@@ -47,6 +49,9 @@ function Set-HuduRequestOption {
 
     .EXAMPLE
     Set-HuduRequestOption -ErrorMode Throw
+
+    .EXAMPLE
+    Set-HuduRequestOption -SkipRetry $false -ErrorMode Throw
 
     .NOTES
     The options last for the session, like the API key and base URL
@@ -70,8 +75,13 @@ function Set-HuduRequestOption {
 
     if ($PSBoundParameters.ContainsKey('SkipPostRetry')) { $script:SKIP_HAPI_POST_RETRY = $SkipPostRetry }
     if ($PSBoundParameters.ContainsKey('RetryDelaySeconds')) { $script:HAPI_RETRY_DELAY_SECONDS = $RetryDelaySeconds }
-    if ($PSBoundParameters.ContainsKey('RateLimitWindowSeconds')) { $script:HAPI_RATE_LIMIT_WINDOW_SECONDS = $RateLimitWindowSeconds }
-    if ($PSBoundParameters.ContainsKey('SkipRetry')) { $script:SKIP_HAPI_ERROR_RETRY = $SkipRetry }
+    if ($PSBoundParameters.ContainsKey('RateLimitWindowSeconds')) { $script:HAPI_RATE_LIMIT_WINDOW_SECONDS = $RateLimitWindowSeconds } else { $script:HAPI_RATE_LIMIT_WINDOW_SECONDS = 300 } #5-minutes is the default for rack-attack
+    if ($PSBoundParameters.ContainsKey('SkipRetry')) {
+        $script:SKIP_HAPI_ERROR_RETRY = $SkipRetry
+        if (-not $PSBoundParameters.ContainsKey('ErrorMode')) {
+            $script:HAPI_ERROR_MODE = if ($SkipRetry) { 'Silent' } else { 'Continue' }
+        }
+    }
     if ($PSBoundParameters.ContainsKey('ErrorMode')) { $script:HAPI_ERROR_MODE = $ErrorMode }
 
     [pscustomobject]@{

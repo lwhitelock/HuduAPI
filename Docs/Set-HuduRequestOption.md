@@ -24,7 +24,8 @@ A POST that failed after Hudu had already created the record (for example a time
 `-SkipRetry` turns off retries for all methods, except rate-limited requests. It shares the setting used by `Set-HapiErrorsDirectory -SkipRetry`.
 Both skip options suppress failure output, logging, error-stream emission, and throwing for the affected requests.
 They override even an explicitly configured `ErrorMode Throw`, using `ErrorMode Silent` for affected requests.
-The saved error policy is preserved and resumes when skipping is disabled.
+An explicit `-SkipRetry $true` selects Silent; `-SkipRetry $false` restores Continue, clearing any previous Silent or Throw mode.
+Supplying ErrorMode in the same call overrides that preset. SkipPostRetry preserves the selected mode and only affects POST requests.
 
 By default, failed requests print their response body (or exception message if no body is available), emit the final error with
 `Write-Error -ErrorAction Continue`, and return null after one retry. The default is `ErrorMode Continue`.
@@ -46,7 +47,7 @@ Use `-ErrorMode Throw` to opt into terminating request failures; common `-ErrorA
 A rate-limited request waits until the next rate limit window starts (plus a few seconds of jitter), then is retried.
 Windows are -RateLimitWindowSeconds long, counted from midnight.
 
-Only the options passed are changed.
+Omitted options retain their values, except an explicit SkipRetry selects the corresponding mode unless ErrorMode is also supplied.
 The current options are returned.
 `Set-HapiErrorsDirectory` changes the same `SkipRetry` and `ErrorMode` session settings and preserves omitted options.
 
@@ -73,6 +74,7 @@ try {
 ```
 
 Enables catchable failures after retries. The error retains the original exception, HTTP response, and response body.
+If retries were previously skipped, use `Set-HuduRequestOption -SkipRetry $false -ErrorMode Throw` to enable both together.
 
 ### EXAMPLE 4
 ```powershell
@@ -89,7 +91,8 @@ Get-HuduCompanies -Id 42 -ErrorAction Stop
 ```
 
 Skips ordinary retries and suppresses failure diagnostics and errors, even if Throw was previously configured.
-Set `-SkipRetry $false` to resume the saved error policy.
+Set `-SkipRetry $false` to restore normal diagnostics, retries, and non-terminating errors in Continue mode.
+To opt into throwing instead, use `-SkipRetry $false -ErrorMode Throw`.
 
 ## PARAMETERS
 
@@ -145,6 +148,7 @@ Accept wildcard characters: False
 ### -SkipRetry
 Do not retry failed requests for any method, except rate-limited requests.
 Suppresses failure output, logging, error-stream emission, and throwing. Uses the same setting as `Set-HapiErrorsDirectory -SkipRetry`.
+Setting true selects Silent; setting false restores Continue, unless ErrorMode is explicitly supplied in the same call.
 `SkipPostRetry` remains available for callers that only want to skip POST retries.
 
 ```yaml
@@ -163,6 +167,7 @@ Accept wildcard characters: False
 How to handle failed requests. `Continue` prints failure details, emits the final error with -ErrorAction Continue, and returns null.
 `Silent` suppresses failure diagnostics, logging, and errors while retaining retries. `Throw` raises the final original error.
 Applies after retries and to 404 responses. Skip options override every mode with Silent.
+When supplied together with SkipRetry, ErrorMode takes precedence over the implicit mode preset; SkipRetry true still suppresses request failures.
 
 ```yaml
 Type: String

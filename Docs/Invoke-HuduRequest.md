@@ -36,8 +36,9 @@ These modes apply after retries are exhausted and to 404 responses. Successful r
 
 `Set-HuduRequestOption -SkipRetry $true` suppresses ordinary retries and failure diagnostics for all methods;
 `-SkipPostRetry $true` applies only to POST requests. Rate-limit retries remain enabled.
-Skip options override every error mode, including Throw, with Silent without changing the saved policy.
-The saved policy resumes when skipping is disabled.
+Skip options override every error mode, including Throw, with Silent for affected requests.
+Setting SkipRetry explicitly selects Silent for true and restores Continue for false, unless ErrorMode is also supplied.
+Use `Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode Throw` to enable retries, log files, and catchable failures together.
 `Set-HapiErrorsDirectory` enables detailed log files and can set the same `SkipRetry` and `ErrorMode` options.
 
 ## EXAMPLES

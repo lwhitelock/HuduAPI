@@ -310,12 +310,45 @@ Describe 'Request retries, diagnostics, and error modes' {
         @(Get-ChildItem $script:logDirectory -Filter '*.log').Count | Should -Be 0
     }
 
-    It 'restores the configured error policy after disabling SkipRetry' {
+    It 'restores default non-terminating behavior after disabling SkipRetry without an explicit mode' {
         Set-HuduRequestOption -ErrorMode Throw -SkipRetry $true | Out-Null
         @(Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop 2>&1) | Should -BeNullOrEmpty
         $options = Set-HuduRequestOption -SkipRetry $false
+        $options.ErrorMode | Should -Be 'Continue'
+        $output = @(Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop 2>&1)
+        @($output | Where-Object { $_ -is [Management.Automation.ErrorRecord] }).Count | Should -Be 1
+        Should -Invoke Invoke-RestMethod -Times 3 -Exactly
+    }
+
+    It 'restores logged migration retries from <PreviousMode> when Set-HapiErrorsDirectory toggles SkipRetry' -ForEach @(
+        @{ PreviousMode = 'Silent' }; @{ PreviousMode = 'Throw' }
+    ) {
+        Set-HuduRequestOption -ErrorMode $PreviousMode | Out-Null
+        $quiet = Set-HapiErrorsDirectory -Path $script:logDirectory -SkipRetry $true
+        $quiet.ErrorMode | Should -Be 'Silent'
+        @(Invoke-HuduRequest -Method POST -Resource '/api/v1/assets' -ErrorAction Stop 2>&1) | Should -BeNullOrEmpty
+        Should -Invoke Write-Host -Times 0 -Exactly
+        @(Get-ChildItem $script:logDirectory -Filter '*.log').Count | Should -Be 0
+
+        $normal = Set-HapiErrorsDirectory -SkipRetry $false
+        $normal.SkipRetry | Should -BeFalse
+        $normal.ErrorMode | Should -Be 'Continue'
+        $output = @(Invoke-HuduRequest -Method POST -Resource '/api/v1/assets' -ErrorAction Stop 2>&1)
+        @($output | Where-Object { $_ -is [Management.Automation.ErrorRecord] }).Count | Should -Be 1
+        @(Get-ChildItem $script:logDirectory -Filter '*.log').Count | Should -Be 2
+        Should -Invoke Write-Host -Times 2 -Exactly -ParameterFilter { $Object -eq 'Simulated server failure' }
+        Should -Invoke Invoke-RestMethod -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 1 -Exactly
+    }
+
+    It 'allows explicit Throw when turning retries back on through Set-HapiErrorsDirectory' {
+        Set-HapiErrorsDirectory -Path $script:logDirectory -SkipRetry $true | Out-Null
+        $options = Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode Throw
+        $options.SkipRetry | Should -BeFalse
         $options.ErrorMode | Should -Be 'Throw'
-        { Invoke-HuduRequest -Resource '/api/v1/assets' } | Should -Throw '*Simulated server failure*'
+        { Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction SilentlyContinue } | Should -Throw '*Simulated server failure*'
+        Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+        @(Get-ChildItem $script:logDirectory -Filter '*.log').Count | Should -Be 2
     }
 
     It 'does not emit an error when a retry succeeds in <Mode> mode' -ForEach @(

@@ -10,7 +10,25 @@ https://github.com/lwhitelock/HuduAPI/releases
 
 Configure the session with [Set-HuduRequestOption](Docs/Set-HuduRequestOption.md).
 [Set-HapiErrorsDirectory](Docs/Set-HapiErrorsDirectory.md) enables detailed log files and shares the same
-`SkipRetry` and `ErrorMode` settings. Both commands preserve omitted settings and return the saved configuration.
+`SkipRetry` and `ErrorMode` settings. Most migrations only need these two presets:
+
+```powershell
+# Quiet: skip ordinary retries, print nothing, and write no error files.
+Set-HapiErrorsDirectory -SkipRetry $true | Out-Null
+
+# Normal: restore console/file diagnostics and retries without stopping the migration.
+Set-HapiErrorsDirectory -SkipRetry $false | Out-Null
+```
+
+Setting `SkipRetry` explicitly chooses `Silent` for true and `Continue` for false, replacing any previous
+Silent or Throw selection. An explicitly supplied `ErrorMode` overrides that preset, so catchable errors are one call away:
+
+```powershell
+Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode Throw | Out-Null
+```
+
+Use `try/catch` around requests in Throw mode. Calling `-SkipRetry $false` again restores the normal non-terminating behavior.
+Both setters apply these presets. Omitting SkipRetry and ErrorMode preserves the current behavior, such as when only changing the log path or color.
 
 Choose one of three error modes. The default is **Continue**, which uses `Write-Error -ErrorAction Continue`.
 
@@ -41,8 +59,8 @@ including when Throw is configured. "Any" covers either boolean value. Ordinary 
 | `$true` | Any | Any | None | Silent |
 
 Silent requests return `$null` on failure without printing the body, writing a log file, emitting an error, or throwing.
-The saved configuration is preserved: disabling the applicable skip option resumes that policy.
-For example, clearing `SkipRetry` still leaves POST requests silent if `SkipPostRetry` remains enabled.
+Setting `SkipRetry` to false restores Continue unless an ErrorMode is supplied in the same call.
+`SkipPostRetry` preserves the selected mode and only affects POST requests; if it remains enabled, POST failures stay silent.
 
 ### Retry timing and special responses
 
@@ -66,6 +84,9 @@ Set-HuduRequestOption -ErrorMode Silent | Out-Null
 
 # Skip ordinary retries and suppress failures, even if Throw was configured earlier.
 Set-HuduRequestOption -SkipRetry $true | Out-Null
+
+# Restore normal retries and non-terminating errors.
+Set-HapiErrorsDirectory -SkipRetry $false | Out-Null
 
 # Re-enable retries and explicitly opt into catchable failures.
 Set-HuduRequestOption -SkipRetry $false -SkipPostRetry $false -ErrorMode Throw | Out-Null

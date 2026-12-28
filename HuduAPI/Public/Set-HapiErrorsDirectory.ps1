@@ -6,14 +6,16 @@ function Set-HapiErrorsDirectory {
     .DESCRIPTION
     Failed requests print their response body even without a log directory, unless Silent mode is selected.
     This cmdlet also enables detailed log files. SkipRetry and ErrorMode use the same settings as Set-HuduRequestOption;
-    omitted options retain their current values. By default, failures emit a non-terminating error with an explicit
-    Continue action and return null. Skipping retries suppresses all error modes, including Throw.
+    setting SkipRetry true selects silent skipping; setting it false restores logging, retries, and non-terminating
+    errors in Continue mode. Supply ErrorMode explicitly to override that preset. Updating only Path or Color
+    preserves the current retry and error settings. Skipping retries suppresses all error modes, including Throw.
 
     .PARAMETER Path
     Log folder. Defaults to the existing folder or a folder under local application data named after the Hudu instance.
 
     .PARAMETER SkipRetry
     Skip non-rate-limited retries and suppress failure output and logging. Default: $false
+    Selects Silent when true and restores Continue when false, unless ErrorMode is explicitly supplied.
 
     .PARAMETER Color
     Host color for failure diagnostics. Default: DarkCyan
@@ -24,7 +26,13 @@ function Set-HapiErrorsDirectory {
     with Silent. Default: Continue
 
     .EXAMPLE
-    Set-HapiErrorsDirectory -Path './hudu-errors' -ErrorMode Throw
+    Set-HapiErrorsDirectory -Path './hudu-errors' -SkipRetry $true
+
+    .EXAMPLE
+    Set-HapiErrorsDirectory -SkipRetry $false
+
+    .EXAMPLE
+    Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode Throw
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Scope = 'Function')]
     [CmdletBinding()]
