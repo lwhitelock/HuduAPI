@@ -111,7 +111,8 @@ function Invoke-HuduRequest {
     $errorMode = if ($skipRetry) { 'Silent' } else { $script:HAPI_ERROR_MODE ?? 'Continue' }
     for ($attempt = 0; $attempt -lt 2; $attempt++) {
         try {
-            return Invoke-RestMethod @RestMethod -ErrorAction Stop
+            $Results = Invoke-RestMethod @RestMethod -ErrorAction Stop
+            return $Results
         } catch {
             $requestError = $_
             $errorMessage = $requestError.Exception.Message
