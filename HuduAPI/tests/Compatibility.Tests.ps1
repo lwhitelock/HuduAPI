@@ -201,6 +201,27 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
         $script:server.Requests.Count | Should -Be 2
     }
 
+    It 'continues migration requests with caller and module Stop preferences under the default policy' {
+        $script:server.Enqueue(500, '{"error":"first failure"}')
+        $script:server.Enqueue(500, '{"error":"final failure"}')
+        $script:server.Enqueue(200, '{"company":{"id":43}}')
+        $ErrorActionPreference = 'Stop'
+
+        $output = @(& (Get-Module HuduAPI) {
+            $ErrorActionPreference = 'Stop'
+            Get-HuduCompanies -Id 42 -ErrorAction Stop
+            Get-HuduCompanies -Id 43 -ErrorAction Stop
+        } 2>&1)
+
+        $requestErrors = @($output | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+        $requestErrors.Count | Should -Be 1
+        [int]$requestErrors[0].Exception.Response.StatusCode | Should -Be 500
+        $requestErrors[0].ErrorDetails.Message | Should -Match 'final failure'
+        ($output | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }).id | Should -Be 43
+        $ErrorActionPreference | Should -Be 'Stop'
+        $script:server.Requests.Count | Should -Be 3
+    }
+
     It 'prints the HTTP response body without enabling disk logging' {
         & (Get-Module HuduAPI) { $script:HAPI_ERRORS_DIRECTORY = $null }
         $script:server.Enqueue(422, '{"error":"first validation failure"}')
@@ -224,18 +245,20 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
         $script:server.Requests.Count | Should -Be 2
     }
 
-    It 'honors WriteError through a public command with ErrorAction Stop' {
-        Set-HuduRequestOption -ErrorMode WriteError | Out-Null
+    It 'suppresses diagnostics while retaining retries in Silent mode through a public command' {
+        Set-HuduRequestOption -ErrorMode Silent | Out-Null
         $script:server.Enqueue(500, '{"error":"first failure"}')
         $script:server.Enqueue(500, '{"error":"final failure"}')
-        { Get-HuduCompanies -Id 42 -ErrorAction Stop } | Should -Throw '*500*'
+        @(Get-HuduCompanies -Id 42 -ErrorAction Stop 2>&1) | Should -BeNullOrEmpty
         $script:server.Requests.Count | Should -Be 2
+        Should -Invoke Write-Host -ModuleName HuduAPI -Times 0 -Exactly
+        @(Get-ChildItem $script:logs -Filter '*.log').Count | Should -Be 0
     }
 
-    It 'throws a skipped POST failure through the public API when explicitly configured' {
+    It 'suppresses even explicitly configured Throw for a skipped POST through the public API' {
         Set-HapiErrorsDirectory -Path $script:logs -SkipRetry $true -ErrorMode Throw | Out-Null
         $script:server.Enqueue(422, '{"error":"duplicate relation"}')
-        { New-HuduRelation -FromableType Asset -FromableID 10 -ToableType Asset -ToableID 20 } | Should -Throw '*422*'
+        @(New-HuduRelation -FromableType Asset -FromableID 10 -ToableType Asset -ToableID 20 -ErrorAction Stop 2>&1) | Should -BeNullOrEmpty
         $script:server.Requests.Count | Should -Be 1
         Should -Invoke Write-Host -ModuleName HuduAPI -Times 0 -Exactly
         @(Get-ChildItem $script:logs -Filter '*.log').Count | Should -Be 0

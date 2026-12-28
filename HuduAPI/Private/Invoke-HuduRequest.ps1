@@ -5,8 +5,9 @@ function Invoke-HuduRequest {
 
     .DESCRIPTION
     Calls Hudu API with token. Failed requests print the response body (or exception message), unless retries
-    are skipped. Returns null by default; Set-HuduRequestOption -ErrorMode WriteError or Throw opts into
-    emitting or throwing the final error after retries, including skipped retries and 404 responses.
+    are skipped or ErrorMode Silent is selected. Continue mode (the default) emits the final error with an
+    explicit Continue action and returns null after retries. ErrorMode Throw opts into catchable failures.
+    Skip options override all modes with Silent. 404 responses are never retried.
 
     .PARAMETER Method
     GET,POST,DELETE,PUT,etc
@@ -106,7 +107,8 @@ function Invoke-HuduRequest {
     }
 
     $skipRetry = [bool]$script:SKIP_HAPI_ERROR_RETRY -or ($script:SKIP_HAPI_POST_RETRY -and $Method -eq 'POST')
-    $errorMode = $script:HAPI_ERROR_MODE ?? 'Continue'
+    # Skip options override the effective policy without replacing the saved session settings.
+    $errorMode = if ($skipRetry) { 'Silent' } else { $script:HAPI_ERROR_MODE ?? 'Continue' }
     for ($attempt = 0; $attempt -lt 2; $attempt++) {
         try {
             return Invoke-RestMethod @RestMethod -ErrorAction Stop
@@ -119,7 +121,7 @@ function Invoke-HuduRequest {
             $retry = $attempt -eq 0 -and ($rateLimited -or (-not $skipRetry -and -not $notFound))
             $retryDelay = $script:HAPI_RETRY_DELAY_SECONDS ?? 5
 
-            if (-not $skipRetry) {
+            if ($errorMode -ne 'Silent') {
                 $resolution = if (-not $retry) { 'No further retries.' }
                     elseif ($rateLimited) { 'Waiting for the next rate limit window.' }
                     else { "Trying again in $retryDelay seconds." }
@@ -134,7 +136,7 @@ function Invoke-HuduRequest {
 
             if (-not $retry) {
                 switch ($errorMode) {
-                    'WriteError' { $PSCmdlet.WriteError($requestError) }
+                    'Continue' { Write-Error -ErrorRecord $requestError -ErrorAction Continue }
                     'Throw' { $PSCmdlet.ThrowTerminatingError($requestError) }
                 }
                 return $null
@@ -146,7 +148,9 @@ function Invoke-HuduRequest {
                 $secondsUntilNextWindow = [math]::Max(0, $windowLength - $secondsIntoWindow)
                 $jitter = Get-Random -Minimum 1 -Maximum 5
                 $totalSleep = [math]::Max(0, $secondsUntilNextWindow + $jitter)
-                Write-Host "Hudu API Rate limited; Sleeping for $totalSleep seconds to wait for next rate limit window..."
+                if ($errorMode -ne 'Silent') {
+                    Write-Host "Hudu API Rate limited; Sleeping for $totalSleep seconds to wait for next rate limit window..."
+                }
                 Start-Sleep -Seconds $totalSleep
             } else {
                 Start-Sleep -Seconds $retryDelay

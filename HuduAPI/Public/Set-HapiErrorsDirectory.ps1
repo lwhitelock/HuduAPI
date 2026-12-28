@@ -4,9 +4,10 @@ function Set-HapiErrorsDirectory {
     Enable failed-request log files and set shared request error options.
 
     .DESCRIPTION
-    Failed requests print their response body even without a log directory. This cmdlet also enables detailed
-    log files. SkipRetry and ErrorMode use the same session settings as Set-HuduRequestOption; omitted options
-    retain their current values. By default, failures return null without emitting a PowerShell error.
+    Failed requests print their response body even without a log directory, unless Silent mode is selected.
+    This cmdlet also enables detailed log files. SkipRetry and ErrorMode use the same settings as Set-HuduRequestOption;
+    omitted options retain their current values. By default, failures emit a non-terminating error with an explicit
+    Continue action and return null. Skipping retries suppresses all error modes, including Throw.
 
     .PARAMETER Path
     Log folder. Defaults to the existing folder or a folder under local application data named after the Hudu instance.
@@ -18,8 +19,9 @@ function Set-HapiErrorsDirectory {
     Host color for failure diagnostics. Default: DarkCyan
 
     .PARAMETER ErrorMode
-    Continue returns null without emitting an error. WriteError emits the final error and honors -ErrorAction.
-    Throw raises a terminating error, including when retries are skipped. Default: Continue
+    Continue prints failure details, emits a non-terminating error, and returns null. Silent suppresses failure
+    output and logging while retaining retries. Throw raises the final error. Skip options override all modes
+    with Silent. Default: Continue
 
     .EXAMPLE
     Set-HapiErrorsDirectory -Path './hudu-errors' -ErrorMode Throw
@@ -31,7 +33,7 @@ function Set-HapiErrorsDirectory {
         [Parameter()][bool]$SkipRetry,
         [Parameter()][ValidateSet("Black","DarkBlue","DarkGreen","DarkCyan","DarkRed","DarkMagenta","DarkYellow","Gray","DarkGray","Blue","Green","Cyan","Red","Magenta","Yellow","White",$null)]
         [string]$Color=$null,
-        [Parameter()][ValidateSet('Continue', 'WriteError', 'Throw')]
+        [Parameter()][ValidateSet('Continue', 'Silent', 'Throw')]
         [string]$ErrorMode)
     if ([string]::IsNullOrWhiteSpace($Path)) {
         $Path = $script:HAPI_ERRORS_DIRECTORY ?? (Join-Path -Path ([Environment]::GetFolderPath('LocalApplicationData')) -ChildPath "$($("$(Get-HuduBaseURL)" -replace "https://",'') -replace "/",'')-errors")

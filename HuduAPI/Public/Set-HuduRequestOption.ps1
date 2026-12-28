@@ -7,12 +7,15 @@ function Set-HuduRequestOption {
     A failed request (other than a rate-limited one) is retried once after -RetryDelaySeconds. A POST that failed after
     Hudu had already created the record (for example a timeout) then creates it a second time; -SkipPostRetry turns the
     retry off for POST requests only. -SkipRetry skips retries for all methods, using the same setting as
-    Set-HapiErrorsDirectory -SkipRetry. Skipped failures are not printed or logged.
+    Set-HapiErrorsDirectory -SkipRetry. Skipped failures are not printed, logged, emitted, or thrown,
+    even when ErrorMode Throw is configured. Disabling the skip option restores
+    the configured error policy.
 
-    By default, failed requests print the response body (or exception message) and return null after retries.
-    -ErrorMode WriteError emits the final error on PowerShell's error stream, honoring -ErrorAction.
-    -ErrorMode Throw throws the final error so it can be caught with try/catch. Both modes also apply when
-    retries are skipped and to 404 responses, which are never retried. Default: Continue (no error emitted).
+    By default, failed requests print the response body (or exception message), emit the final error using
+    Write-Error -ErrorAction Continue, and return null after retries. An inherited Stop preference or an outer
+    -ErrorAction Stop does not escalate these handled failures. ErrorMode Continue is the default.
+    ErrorMode Silent suppresses failure diagnostics and errors while retaining retries. ErrorMode Throw throws
+    the final error for try/catch unless retries are skipped. 404 responses are never retried.
 
     A rate-limited request waits until the next rate limit window starts (plus a few seconds of jitter), then is retried.
     Windows are -RateLimitWindowSeconds long, counted from midnight.
@@ -32,8 +35,9 @@ function Set-HuduRequestOption {
     Do not retry failed requests, except rate-limited requests. Suppresses failure output and logging. Default: $false
 
     .PARAMETER ErrorMode
-    Continue returns null without emitting an error. WriteError emits the final error and honors -ErrorAction.
-    Throw raises a terminating error. Retries happen before the selected mode is applied. Default: Continue
+    Continue prints failure details, emits the final error with -ErrorAction Continue, and returns null.
+    Silent suppresses failure output and logging, returns null, and retains retries. Throw raises the final
+    original error after retries. Skip options override all modes with Silent. Default: Continue
 
     .EXAMPLE
     Set-HuduRequestOption -SkipPostRetry $true
@@ -42,7 +46,7 @@ function Set-HuduRequestOption {
     Set-HuduRequestOption -RetryDelaySeconds 2 -RateLimitWindowSeconds 60
 
     .EXAMPLE
-    Set-HuduRequestOption -SkipRetry $true -ErrorMode Throw
+    Set-HuduRequestOption -ErrorMode Throw
 
     .NOTES
     The options last for the session, like the API key and base URL
@@ -60,7 +64,7 @@ function Set-HuduRequestOption {
 
         [bool]$SkipRetry,
 
-        [ValidateSet('Continue', 'WriteError', 'Throw')]
+        [ValidateSet('Continue', 'Silent', 'Throw')]
         [string]$ErrorMode
     )
 

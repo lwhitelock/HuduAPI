@@ -18,20 +18,23 @@ Set-HapiErrorsDirectory [[-Path] <String>] [[-skipRetry] <Boolean>] [[-Color] <S
 ```
 
 ## DESCRIPTION
-Failed requests print their response body (or exception message) and return null after the existing retry behavior by default.
+By default, failed requests print their response body (or exception message), emit the final error with an explicit Continue action,
+and return null after the existing retry behavior. Ambient Stop preferences and outer `-ErrorAction Stop` do not escalate these handled errors.
 Calling this cmdlet also writes detailed diagnostics to log files in -Path. Setting a directory is optional.
 The body prints without a log directory; full diagnostic details remain available through `-Verbose`.
 
 `SkipRetry` and `ErrorMode` share the session settings used by `Set-HuduRequestOption`.
 Only explicitly supplied request options are changed. Updating the path or color preserves the current retry and error modes.
-With `-SkipRetry $true`, failure output and logging are suppressed. Rate-limited requests still wait and retry once.
+With `-SkipRetry $true`, failure output, logging, error-stream emission, and throwing are suppressed, including explicitly configured Throw.
+Skipped requests effectively use ErrorMode Silent. Rate-limited requests still wait and retry once, without printing a sleep notice.
+The saved policy resumes when skipping is disabled.
 This preserves the quiet default behavior used for expected failures such as duplicate relations.
 
-`-ErrorMode Continue` is the default and returns null without emitting a PowerShell error, even under `-ErrorAction Stop`.
-`-ErrorMode WriteError` emits the final original error on the error stream and honors `-ErrorAction`.
+`-ErrorMode Continue` is the default: it prints the failure body, emits the final error with an explicit Continue action, and returns null.
+`-ErrorMode Silent` suppresses failure diagnostics and logging and returns null, while retaining retries.
 `-ErrorMode Throw` raises a terminating error for `try/catch`.
-The selected mode applies after retries, or immediately when retries are skipped or a 404 is returned. 404 responses are never retried.
-An explicitly selected `WriteError` or `Throw` mode still applies when `SkipRetry` suppresses diagnostics.
+The selected mode overrides ambient preferences and outer common `-ErrorAction` parameters; common `-ErrorAction` does not save a session error mode.
+The selected mode applies after retries, or immediately for a 404. 404 responses are never retried. Skipped requests suppress every mode.
 
 ## EXAMPLES
 
@@ -47,7 +50,7 @@ Logs failed requests under the local application data folder, in a folder named 
 Set-HapiErrorsDirectory -Path './hudu-errors' -ErrorMode Throw | Out-Null
 ```
 
-Enables detailed log files and catchable request failures. Use `-ErrorMode Continue` to restore the default error behavior.
+Enables detailed log files and catchable request failures. Use `-ErrorMode Continue` to restore default behavior.
 
 ## PARAMETERS
 
@@ -83,7 +86,7 @@ Accept wildcard characters: False
 ```
 
 ### -skipRetry
-Do not retry a failed request (other than a rate-limited one), and suppress failure output and logging.
+Do not retry a failed request (other than a rate-limited one), and suppress failure output, logging, emitted errors, and throwing.
 Uses the same setting as `Set-HuduRequestOption -SkipRetry`. Omission preserves the current setting.
 
 ```yaml
@@ -99,15 +102,16 @@ Accept wildcard characters: False
 ```
 
 ### -ErrorMode
-`Continue` returns null without emitting an error. `WriteError` emits the final error and honors `-ErrorAction`.
-`Throw` raises a terminating error. Applied to the final failure after any configured retries, including when retries are skipped.
+`Continue` prints failure details, emits a non-terminating error, and returns null.
+`Silent` suppresses failure diagnostics and logging while retaining retries. `Throw` raises the final error.
+Applies after retries and to 404 responses. Skip options override every mode with Silent.
 Omission preserves the current setting.
 
 ```yaml
 Type: String
 Parameter Sets: (All)
 Aliases:
-Accepted values: Continue, WriteError, Throw
+Accepted values: Continue, Silent, Throw
 
 Required: False
 Position: 3

@@ -6,6 +6,76 @@ https://github.com/lwhitelock/HuduAPI/releases
 
     install-module HuduAPI
 
+## Request errors and retries
+
+Configure the session with [Set-HuduRequestOption](Docs/Set-HuduRequestOption.md).
+[Set-HapiErrorsDirectory](Docs/Set-HapiErrorsDirectory.md) enables detailed log files and shares the same
+`SkipRetry` and `ErrorMode` settings. Both commands preserve omitted settings and return the saved configuration.
+
+Choose one of three error modes. The default is **Continue**, which uses `Write-Error -ErrorAction Continue`.
+
+| ErrorMode | Failure body / configured log files | Final failure | Script behavior |
+| --- | --- | --- | --- |
+| `Continue` (default) | Printed / logged | Emits a non-terminating error; returns `$null` | Keeps going, even under an inherited or outer `-ErrorAction Stop` |
+| `Silent` | Suppressed | Returns `$null` without emitting an error | Keeps going; retries still apply |
+| `Throw` | Printed / logged | Throws the final original error for `try/catch` | Can stop the script if uncaught |
+
+Modes apply after the configured retry, or immediately for a 404. A successful retry returns its result without emitting or
+throwing an error. Continue and Throw still print diagnostics from earlier failed attempts; Silent suppresses those too.
+When there is no response body, diagnostics use the exception message. Disk logging is enabled only by configuring a log directory.
+
+Continue explicitly uses a non-terminating action, so a caller's or the module's `$ErrorActionPreference = 'Stop'`,
+or a common `-ErrorAction Stop` on an outer command, does not escalate handled request failures.
+Use `-ErrorMode Throw` to opt into catchable failures. The common `-ErrorAction` does not select or save the session error mode.
+
+### Skip options take precedence
+
+Both skip options default to `$false`. They override the selected error mode with **Silent** for affected requests,
+including when Throw is configured. "Any" covers either boolean value. Ordinary failures exclude 404 and rate limiting.
+
+| SkipRetry | SkipPostRetry | Request method | Ordinary retry | Effective error policy |
+| --- | --- | --- | --- | --- |
+| `$false` | `$false` | Any | Once | Selected ErrorMode |
+| `$false` | `$true` | POST | None | Silent |
+| `$false` | `$true` | Other methods | Once | Selected ErrorMode |
+| `$true` | Any | Any | None | Silent |
+
+Silent requests return `$null` on failure without printing the body, writing a log file, emitting an error, or throwing.
+The saved configuration is preserved: disabling the applicable skip option resumes that policy.
+For example, clearing `SkipRetry` still leaves POST requests silent if `SkipPostRetry` remains enabled.
+
+### Retry timing and special responses
+
+| Failure | No applicable skip option | Applicable skip option enabled | Policy after final failure |
+| --- | --- | --- | --- |
+| Ordinary failure | Retry once after `RetryDelaySeconds` | No retry | Selected ErrorMode, or Silent when skipped |
+| 404 / Not Found | No retry | No retry | Selected ErrorMode, or Silent when skipped |
+| Rate limited / 429 | Wait for the next window plus jitter; retry once | Still waits and retries once | Selected ErrorMode, or Silent when skipped |
+
+Silent mode and skip options also suppress rate-limit sleep notices.
+`RetryDelaySeconds` defaults to 5 (allowed: 0–3600). `RateLimitWindowSeconds` defaults to 300 (allowed: 1–3600),
+with windows counted from midnight. These settings change timing without changing error-mode precedence.
+Configuring a log directory adds detailed disk diagnostics for failures that are not suppressed; `Color` changes their host color.
+
+```powershell
+# Default: display failures and continue the migration.
+Set-HuduRequestOption -ErrorMode Continue | Out-Null
+
+# Keep retrying, but suppress failure output.
+Set-HuduRequestOption -ErrorMode Silent | Out-Null
+
+# Skip ordinary retries and suppress failures, even if Throw was configured earlier.
+Set-HuduRequestOption -SkipRetry $true | Out-Null
+
+# Re-enable retries and explicitly opt into catchable failures.
+Set-HuduRequestOption -SkipRetry $false -SkipPostRetry $false -ErrorMode Throw | Out-Null
+try {
+    Get-HuduCompanies -Id 42
+} catch {
+    Write-Warning $_.Exception.Message
+}
+```
+
 ## Publishing
 
 Pushing a version tag (for example, `4.1.3`, `v4.1.3`, or `4.1.3-alpha1`)
