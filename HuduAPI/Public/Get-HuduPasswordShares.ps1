@@ -19,6 +19,7 @@ function Get-HuduPasswordShares {
 
     .PARAMETER PageSize
     Number of results per page, from 1 to 1000. Defaults to 1000.
+    The module explicitly requests this size; the API defaults to 25 when page_size is omitted.
 
     .EXAMPLE
     Get-HuduPasswordShares -AssetPasswordId 42
@@ -55,9 +56,16 @@ function Get-HuduPasswordShares {
         [Parameter(Mandatory = $true, ParameterSetName = 'ById')]
         [Alias('ShareId', 'share_id')]
         [ValidateRange(1, [long]::MaxValue)]
-        [long]$Id
+        [long]$Id,
 
+        [Parameter(ParameterSetName = 'List')]
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$Page,
 
+        [Parameter(ParameterSetName = 'List')]
+        [Alias('page_size')]
+        [ValidateRange(1, 1000)]
+        [int]$PageSize = 1000
     )
 
     $Resource = "/api/v1/asset_passwords/$AssetPasswordId/shares"
@@ -72,6 +80,12 @@ function Get-HuduPasswordShares {
         Params   = @{}
     }
 
-    $Response = Invoke-HuduRequest @HuduRequest
-    return $Response.shares
+    if ($PSBoundParameters.ContainsKey('Page')) {
+        $HuduRequest.Params.page = $Page
+        $HuduRequest.Params.page_size = $PageSize
+        $Response = Invoke-HuduRequest @HuduRequest
+        return $Response.shares
+    }
+
+    Invoke-HuduRequestPaginated -HuduRequest $HuduRequest -Property shares -PageSize $PageSize
 }

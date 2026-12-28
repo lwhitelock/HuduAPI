@@ -18,7 +18,28 @@ Invoke-HuduRequest [[-Method] <String>] [[-Resource] <String>] [[-Params] <Hasht
 ```
 
 ## DESCRIPTION
-Calls Hudu API with token
+Calls Hudu API with token.
+
+Failed requests print their response body (or exception message) on the host stream, unless retries are skipped or Silent mode is selected.
+By default, failures emit the final original error with `Write-Error -ErrorAction Continue` and return null after one retry.
+The explicit Continue action protects script continuation under ambient Stop preferences or outer `-ErrorAction Stop` parameters.
+404 responses are never retried. Rate-limited requests wait until the next configured window and retry once.
+
+Choose one session setting with `Set-HuduRequestOption -ErrorMode`:
+
+- `Continue` (default): print failure details, emit the final error with -ErrorAction Continue, and return null.
+- `Silent`: suppress failure diagnostics, logging, and errors and return null, while retaining retries.
+- `Throw`: print failure details and throw the final original error for `try/catch`.
+
+The selected mode takes precedence over ambient preferences and outer common `-ErrorAction` parameters.
+These modes apply after retries are exhausted and to 404 responses. Successful retries do not emit an error.
+
+`Set-HuduRequestOption -SkipRetry $true` suppresses ordinary retries and failure diagnostics for all methods;
+`-SkipPostRetry $true` applies only to POST requests. Rate-limit retries remain enabled.
+Skip options override every error mode, including Throw, with Silent for affected requests.
+Setting SkipRetry explicitly selects Silent for true and restores Continue for false, unless ErrorMode is also supplied.
+Use `Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode Throw` to enable retries, log files, and catchable failures together.
+`Set-HapiErrorsDirectory` enables detailed log files and can set the same `SkipRetry` and `ErrorMode` options.
 
 ## EXAMPLES
 
