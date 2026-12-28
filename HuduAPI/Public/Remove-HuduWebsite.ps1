@@ -1,10 +1,10 @@
 function Remove-HuduWebsite {
     <#
     .SYNOPSIS
-    Delete a Website
+    Delete a website or domain
 
     .DESCRIPTION
-    Uses Hudu API to delete a website
+    Uses Hudu API to delete a website or domain. Remove-HuduDomain is an alias for this command.
 
     .PARAMETER Id
     Id of the requested Website
@@ -14,6 +14,7 @@ function Remove-HuduWebsite {
 
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    [Alias('Remove-HuduDomain')]
     Param (
         [Parameter(ValueFromPipelineByPropertyName = $true, Mandatory = $true)]
         [Int]$Id

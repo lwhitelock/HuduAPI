@@ -18,6 +18,8 @@ New-HuduBaseURL [[-BaseURL] <String>] [-ProgressAction <ActionPreference>] [<Com
 
 ## DESCRIPTION
 In order to access the Hudu API the Base URL must be set
+Once both the base URL and API key are set, the Hudu version is cached in the module's script:Version variable.
+Either connection setting can be supplied first.
 
 ## EXAMPLES
 

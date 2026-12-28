@@ -13,7 +13,8 @@ function New-HuduArticle {
     Article HTML contents
 
     .PARAMETER EnableSharing
-    Create public URL for users to view without being authenticated
+    -EnableSharing:$false to send the field explicitly unshared. Omit to leave it off
+    status is left unset with a warning rather than sent.
 
     .PARAMETER FolderId
     Associate article with folder id
@@ -26,6 +27,11 @@ function New-HuduArticle {
 
     .EXAMPLE
     New-HuduArticle -Name "Test" -CompanyId 1 -Content '<h1>Testing</h1>' -EnableSharing -Slug 'this-is-a-test'
+
+    .NOTES
+    -EnableSharing publishes the article to a URL readable without authentication. Avoid
+    setting it from bulk or migration scripts, where one wrong record is published silently;
+    prefer deliberate, per-article use.
 
     #>
     [CmdletBinding(SupportsShouldProcess)]
@@ -60,8 +66,9 @@ function New-HuduArticle {
         $Article.article.add('company_id', $CompanyId)
     }
 
-    if ($EnableSharing.IsPresent) {
-        $Article.article.add('enable_sharing', 'true')
+    # explicitly. Omitting the parameter leaves the field off the payload as before.
+    if ($PSBoundParameters.ContainsKey('EnableSharing')) {
+            $Article.article.add('enable_sharing', $EnableSharing.IsPresent.ToString().ToLower())
     }
 
     if ($Slug) {

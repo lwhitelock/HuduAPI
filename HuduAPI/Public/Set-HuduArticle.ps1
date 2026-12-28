@@ -13,7 +13,7 @@ function Set-HuduArticle {
     Article Content
 
     .PARAMETER EnableSharing
-    Set article to public and generate a URL
+    turn sharing back off. Omit to leave the article's current share status unchanged.
 
     .PARAMETER FolderId
     Used to associate article with folder
@@ -29,6 +29,14 @@ function Set-HuduArticle {
 
     .EXAMPLE
     Set-HuduArticle -ArticleId 1 -Name 'Article Name' -Content '<h1>New article contents</h1>'
+
+    .EXAMPLE
+    Set-HuduArticle -ArticleId 1 -EnableSharing:$false
+
+    .NOTES
+    -EnableSharing publishes the article to a URL readable without authentication. Avoid
+    setting it from bulk or migration scripts, where one wrong record is published silently;
+    prefer deliberate, per-article use.
 
     #>
     [CmdletBinding(SupportsShouldProcess)]
@@ -70,8 +78,8 @@ function Set-HuduArticle {
         $Article.article.company_id = $CompanyId
     }
 
-    if ($EnableSharing.IsPresent) {
-        $Article.article.enable_sharing = $true
+    if ($PSBoundParameters.ContainsKey('EnableSharing')) {
+        $Article.article.enable_sharing = $EnableSharing.IsPresent
     }
 
     if ($Slug) {

@@ -18,6 +18,8 @@ New-HuduAPIKey [[-ApiKey] <String>] [-ProgressAction <ActionPreference>] [<Commo
 
 ## DESCRIPTION
 API keys are required to interact with Hudu
+Once both the API key and base URL are set, the Hudu version is cached in the module's script:Version variable.
+Either connection setting can be supplied first.
 
 ## EXAMPLES
 

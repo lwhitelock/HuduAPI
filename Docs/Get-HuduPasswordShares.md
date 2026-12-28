@@ -30,6 +30,9 @@ link by ID.
 Automatically retrieves every page unless Page is specified.
 Requires an API key with access to passwords.
 
+The module explicitly requests 1000 results per page by default, overriding the API's default of 25.
+Use PageSize to choose a size from 1 to 1000. Specifying Page returns only that page.
+
 ## EXAMPLES
 
 ### EXAMPLE 1
@@ -103,6 +106,7 @@ Accept wildcard characters: False
 ### -PageSize
 Number of results per page, from 1 to 1000.
 Defaults to 1000.
+The module sends this value as `page_size`; the API defaults to 25 when that query parameter is omitted.
 
 ```yaml
 Type: Int32

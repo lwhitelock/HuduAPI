@@ -6,6 +6,97 @@ https://github.com/lwhitelock/HuduAPI/releases
 
     install-module HuduAPI
 
+## Request errors and retries
+
+Configure the session with [Set-HuduRequestOption](Docs/Set-HuduRequestOption.md).
+[Set-HapiErrorsDirectory](Docs/Set-HapiErrorsDirectory.md) enables detailed log files and shares the same
+`SkipRetry` and `ErrorMode` settings. Most migrations only need these two presets:
+
+```powershell
+# Quiet: skip ordinary retries, print nothing, and write no error files.
+Set-HapiErrorsDirectory -SkipRetry $true | Out-Null
+
+# Normal: restore console/file diagnostics and retries without stopping the migration.
+Set-HapiErrorsDirectory -SkipRetry $false | Out-Null
+```
+
+Setting `SkipRetry` explicitly chooses `Silent` for true and `Continue` for false, replacing any previous
+Silent or Throw selection. An explicitly supplied `ErrorMode` overrides that preset, so catchable errors are one call away:
+
+```powershell
+Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode Throw | Out-Null
+```
+
+Use `try/catch` around requests in Throw mode. Calling `-SkipRetry $false` again restores the normal non-terminating behavior.
+Both setters apply these presets. Omitting SkipRetry and ErrorMode preserves the current behavior, such as when only changing the log path or color.
+
+Choose one of three error modes. The default is **Continue**, which uses `Write-Error -ErrorAction Continue`.
+
+| ErrorMode | Failure body / configured log files | Final failure | Script behavior |
+| --- | --- | --- | --- |
+| `Continue` (default) | Printed / logged | Emits a non-terminating error; returns `$null` | Keeps going, even under an inherited or outer `-ErrorAction Stop` |
+| `Silent` | Suppressed | Returns `$null` without emitting an error | Keeps going; retries still apply |
+| `Throw` | Printed / logged | Throws the final original error for `try/catch` | Can stop the script if uncaught |
+
+Modes apply after the configured retry, or immediately for a 404. A successful retry returns its result without emitting or
+throwing an error. Continue and Throw still print diagnostics from earlier failed attempts; Silent suppresses those too.
+When there is no response body, diagnostics use the exception message. Disk logging is enabled only by configuring a log directory.
+
+Continue explicitly uses a non-terminating action, so a caller's or the module's `$ErrorActionPreference = 'Stop'`,
+or a common `-ErrorAction Stop` on an outer command, does not escalate handled request failures.
+Use `-ErrorMode Throw` to opt into catchable failures. The common `-ErrorAction` does not select or save the session error mode.
+
+### Skip options take precedence
+
+Both skip options default to `$false`. They override the selected error mode with **Silent** for affected requests,
+including when Throw is configured. "Any" covers either boolean value. Ordinary failures exclude 404 and rate limiting.
+
+| SkipRetry | SkipPostRetry | Request method | Ordinary retry | Effective error policy |
+| --- | --- | --- | --- | --- |
+| `$false` | `$false` | Any | Once | Selected ErrorMode |
+| `$false` | `$true` | POST | None | Silent |
+| `$false` | `$true` | Other methods | Once | Selected ErrorMode |
+| `$true` | Any | Any | None | Silent |
+
+Silent requests return `$null` on failure without printing the body, writing a log file, emitting an error, or throwing.
+Setting `SkipRetry` to false restores Continue unless an ErrorMode is supplied in the same call.
+`SkipPostRetry` preserves the selected mode and only affects POST requests; if it remains enabled, POST failures stay silent.
+
+### Retry timing and special responses
+
+| Failure | No applicable skip option | Applicable skip option enabled | Policy after final failure |
+| --- | --- | --- | --- |
+| Ordinary failure | Retry once after `RetryDelaySeconds` | No retry | Selected ErrorMode, or Silent when skipped |
+| 404 / Not Found | No retry | No retry | Selected ErrorMode, or Silent when skipped |
+| Rate limited / 429 | Wait for the next window plus jitter; retry once | Still waits and retries once | Selected ErrorMode, or Silent when skipped |
+
+Silent mode and skip options also suppress rate-limit sleep notices.
+`RetryDelaySeconds` defaults to 5 (allowed: 0–3600). `RateLimitWindowSeconds` defaults to 300 (allowed: 1–3600),
+with windows counted from midnight. These settings change timing without changing error-mode precedence.
+Configuring a log directory adds detailed disk diagnostics for failures that are not suppressed; `Color` changes their host color.
+
+```powershell
+# Default: display failures and continue the migration.
+Set-HuduRequestOption -ErrorMode Continue | Out-Null
+
+# Keep retrying, but suppress failure output.
+Set-HuduRequestOption -ErrorMode Silent | Out-Null
+
+# Skip ordinary retries and suppress failures, even if Throw was configured earlier.
+Set-HuduRequestOption -SkipRetry $true | Out-Null
+
+# Restore normal retries and non-terminating errors.
+Set-HapiErrorsDirectory -SkipRetry $false | Out-Null
+
+# Re-enable retries and explicitly opt into catchable failures.
+Set-HuduRequestOption -SkipRetry $false -SkipPostRetry $false -ErrorMode Throw | Out-Null
+try {
+    Get-HuduCompanies -Id 42
+} catch {
+    Write-Warning $_.Exception.Message
+}
+```
+
 ## Publishing
 
 Pushing a version tag (for example, `4.1.3`, `v4.1.3`, or `4.1.3-alpha1`)
@@ -288,6 +379,38 @@ You can either user id or you can use title and company_name together
     
     New-HuduArticle -name "Test" -content "<p>Html content of article</p>" -folder_id 100 -company_id 20
 Name and Content are mandatory, folder_id and company_id are optional. Setting no company ID adds to the global KB
+
+## Websites and domains
+
+Website commands also have domain aliases. Both names call the same `/api/v1/websites` endpoints:
+
+| Website command | Domain alias |
+| --- | --- |
+| `Get-HuduWebsites` | `Get-HuduDomains` |
+| `New-HuduWebsite` | `New-HuduDomain` |
+| `Set-HuduWebsite` | `Set-HuduDomain` |
+| `Remove-HuduWebsite` | `Remove-HuduDomain` |
+| `Set-HuduWebsiteArchive` | `Set-HuduDomainArchive` |
+
+```powershell
+# Both names return websites and domains when TrackingMode is omitted.
+Get-HuduDomains
+Get-HuduWebsites -TrackingMode website
+Get-HuduDomains -TrackingMode domain
+
+New-HuduDomain -Name 'example.com' -CompanyId 1 -TrackingMode domain -ManualWhois $true -ManualDomainExpires '2027-12-21' -ManualRegistrar 'Example Registrar'
+Set-HuduDomain -Id 42 -DisableUptime $true -MuteExpirationAlerts $false
+Set-HuduDomainArchive -Id 42 -Archive $true
+Remove-HuduDomain -Id 42 -WhatIf
+```
+
+The aliases do not choose a tracking mode. `TrackingMode` accepts `website` or `domain` and is omitted from queries and write requests unless supplied. Create and update also support `DisableUptime`, `ManualSSL`, `SSLCertificate`, `ManualWhois`, `ManualDomainExpires` (`yyyy-MM-dd`), `ManualRegistrar`, `MuteDownAlerts`, `MuteExpirationAlerts`, and `Archived`. These new options are omitted unless supplied, and the boolean options send both explicit `$true` and `$false` values as JSON booleans.
+
+Updates send only supplied properties, without fetching or resending the current record. Existing parameter names, string boolean inputs, and positional arguments remain supported. See [Get-HuduWebsites](Docs/Get-HuduWebsites.md), [New-HuduWebsite](Docs/New-HuduWebsite.md), and [Set-HuduWebsite](Docs/Set-HuduWebsite.md) for parameter help.
+
+`TrackingMode` (including the GET filter), `DisableUptime`, the manual SSL/WHOIS options, and the alert-muting options are sent only on **Hudu V2.51.0 or later**. On older versions, supplied options from this group are omitted and the request proceeds with the remaining fields. If no update fields remain, `Set-HuduWebsite` / `Set-HuduDomain` returns without making a request. Existing website operations and archive support remain available.
+
+Set `New-HuduAPIKey` and `New-HuduBaseURL` in either order. Once both are available, the module fetches and caches the Hudu version as a `[version]` object in `$script:Version`, which the website commands use for this check. Setting either connection setting again refreshes the cached version.
 
 ## Password sharing links
 

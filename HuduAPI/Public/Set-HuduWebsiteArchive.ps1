@@ -1,10 +1,14 @@
 function Set-HuduWebsiteArchive {
     <#
     .SYNOPSIS
-    Update a Website to be archived or unarchived
+    Archive or unarchive a website or domain
 
     .DESCRIPTION
-    Uses Hudu API to archive or unarchive a website
+    Uses Hudu API to archive or unarchive a website or domain. Set-HuduDomainArchive is an alias for this command.
+    Only the archive state is sent; other fields are omitted.
+
+    .PARAMETER Id
+    ID of the website or domain to archive or unarchive
 
     .PARAMETER Archive
     Boolean of archive status
@@ -14,6 +18,7 @@ function Set-HuduWebsiteArchive {
 
     #>
     [CmdletBinding(SupportsShouldProcess)]
+    [Alias('Set-HuduDomainArchive')]
     Param (
         [Parameter(Mandatory = $true)]
         [Int]$Id,
@@ -24,14 +29,7 @@ function Set-HuduWebsiteArchive {
     )
     process {
     
-        $Object = Get-HuduWebsites -Id $Id
-        if (-not $Object) {
-            Throw "Website with Id $Id not found or invalid object returned."
-        }
-
-
-        $Website = [ordered]@{website = $Object }
-        $Website.website.archived = $Archive
+        $Website = [ordered]@{website = [ordered]@{archived = $Archive} }
         
         if ($PSCmdlet.ShouldProcess($Id)) {
             $JSON = $Website | ConvertTo-Json -Depth 10

@@ -8,7 +8,7 @@ schema: 2.0.0
 # Remove-HuduWebsite
 
 ## SYNOPSIS
-Delete a Website
+Delete a website or domain
 
 ## SYNTAX
 
@@ -17,7 +17,8 @@ Remove-HuduWebsite [-Id] <Int32> [-ProgressAction <ActionPreference>] [-WhatIf] 
 ```
 
 ## DESCRIPTION
-Uses Hudu API to delete a website
+Uses Hudu API to delete a website or domain.
+Remove-HuduDomain is an alias for this command.
 
 ## EXAMPLES
 

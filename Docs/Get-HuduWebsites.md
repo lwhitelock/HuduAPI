@@ -8,18 +8,20 @@ schema: 2.0.0
 # Get-HuduWebsites
 
 ## SYNOPSIS
-Get a list of all websites
+Get a list of websites and domains
 
 ## SYNTAX
 
 ```
 Get-HuduWebsites [[-Name] <String>] [[-WebsiteId] <Int32>] [[-Slug] <String>] [[-Search] <String>]
- [[-UpdatedAfter] <DateTime>] [[-UpdatedBefore] <DateTime>] [-ProgressAction <ActionPreference>]
- [<CommonParameters>]
+ [[-UpdatedAfter] <DateTime>] [[-UpdatedBefore] <DateTime>] [[-TrackingMode] <String>]
+ [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Calls Hudu API to get websites
+Calls Hudu API to get websites and domains.
+Get-HuduDomains is an alias for this command.
+   TrackingMode is omitted unless supplied, so both websites and domains are returned by default.
 
 ## EXAMPLES
 
@@ -28,6 +30,11 @@ Calls Hudu API to get websites
 Get-HuduWebsites -Search 'domain.com'
    Get-HuduWebsites -UpdatedAfter $(get-date).AddMinutes(-12)
    Get-HuduWebsites -UpdatedBefore $(get-date).AddDays(-7)
+```
+
+### EXAMPLE 2
+```
+Get-HuduDomains -TrackingMode domain
 ```
 
 ## PARAMETERS
@@ -48,7 +55,7 @@ Accept wildcard characters: False
 ```
 
 ### -WebsiteId
-{{ Fill WebsiteId Description }}
+ID of website or domain
 
 ```yaml
 Type: Int32
@@ -78,7 +85,7 @@ Accept wildcard characters: False
 ```
 
 ### -Search
-Fitler by search query
+Filter by search query
 
 ```yaml
 Type: String
@@ -117,6 +124,22 @@ Aliases:
 
 Required: False
 Position: 6
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -TrackingMode
+Filter the collection by website or domain.
+Sent only on Hudu V2.51.0 or later; omitted on earlier versions.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases: tracking_mode
+
+Required: False
+Position: 7
 Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False

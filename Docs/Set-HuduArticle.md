@@ -61,7 +61,9 @@ Accept wildcard characters: False
 ```
 
 ### -EnableSharing
-Set article to public and generate a URL
+Use -EnableSharing:$false to turn sharing back off.
+Omit to leave the article's current share status unchanged.
+whatever its value, and passing the parameter warns.
 
 ```yaml
 Type: SwitchParameter
@@ -189,5 +191,8 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## OUTPUTS
 
 ## NOTES
+-EnableSharing publishes the article to a URL readable without authentication.
+Avoid setting it from bulk or migration scripts, where one wrong record is published silently;
+prefer deliberate, per-article use.
 
 ## RELATED LINKS

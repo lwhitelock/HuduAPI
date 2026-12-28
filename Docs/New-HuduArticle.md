@@ -61,7 +61,8 @@ Accept wildcard characters: False
 ```
 
 ### -EnableSharing
-Create public URL for users to view without being authenticated
+Use -EnableSharing:$false to send the field explicitly unshared.
+Omit to leave it off the payload and let Hudu apply its own default.
 
 ```yaml
 Type: SwitchParameter
@@ -174,5 +175,8 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## OUTPUTS
 
 ## NOTES
+-EnableSharing publishes the article to a URL readable without authentication.
+Avoid setting it from bulk or migration scripts, where one wrong record is published silently;
+prefer deliberate, per-article use.
 
 ## RELATED LINKS

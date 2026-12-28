@@ -8,7 +8,7 @@ schema: 2.0.0
 # Set-HuduWebsiteArchive
 
 ## SYNOPSIS
-Update a Website to be archived or unarchived
+Archive or unarchive a website or domain
 
 ## SYNTAX
 
@@ -18,7 +18,9 @@ Set-HuduWebsiteArchive [-Id] <Int32> [-Archive] <Boolean> [-ProgressAction <Acti
 ```
 
 ## DESCRIPTION
-Uses Hudu API to archive or unarchive a website
+Uses Hudu API to archive or unarchive a website or domain.
+Set-HuduDomainArchive is an alias for this command.
+Only the archive state is sent; other fields are omitted.
 
 ## EXAMPLES
 
@@ -30,7 +32,7 @@ Set-HuduWebsiteArchive -Archive $true -Id 1
 ## PARAMETERS
 
 ### -Id
-{{ Fill Id Description }}
+ID of the website or domain to archive or unarchive
 
 ```yaml
 Type: Int32
