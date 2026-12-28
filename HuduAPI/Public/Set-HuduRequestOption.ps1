@@ -75,7 +75,7 @@ function Set-HuduRequestOption {
 
     if ($PSBoundParameters.ContainsKey('SkipPostRetry')) { $script:SKIP_HAPI_POST_RETRY = $SkipPostRetry }
     if ($PSBoundParameters.ContainsKey('RetryDelaySeconds')) { $script:HAPI_RETRY_DELAY_SECONDS = $RetryDelaySeconds }
-    if ($PSBoundParameters.ContainsKey('RateLimitWindowSeconds')) { $script:HAPI_RATE_LIMIT_WINDOW_SECONDS = $RateLimitWindowSeconds } else { $script:HAPI_RATE_LIMIT_WINDOW_SECONDS = 300 } #5-minutes is the default for rack-attack
+    if ($PSBoundParameters.ContainsKey('RateLimitWindowSeconds')) { $script:HAPI_RATE_LIMIT_WINDOW_SECONDS = $RateLimitWindowSeconds }
     if ($PSBoundParameters.ContainsKey('SkipRetry')) {
         $script:SKIP_HAPI_ERROR_RETRY = $SkipRetry
         if (-not $PSBoundParameters.ContainsKey('ErrorMode')) {
