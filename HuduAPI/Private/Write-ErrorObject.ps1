@@ -14,8 +14,17 @@ function Write-APIErrorObject {
     )
     <#
     .SYNOPSIS
-    Unwraps and prints an object, error, and logs error to a specific file safely.
+    Prints a response body or exception message and optionally logs detailed diagnostics.
 #>
+    $errorMessage = $ErrorObject.exception.ErrorDetails.Message
+    if ([string]::IsNullOrWhiteSpace($errorMessage)) {
+        $errorMessage = $ErrorObject.exception.Exception.Message
+    }
+    $hostColor = if ($script:HAPI_ERROR_COLOR) { $script:HAPI_ERROR_COLOR }
+        elseif ($Color) { $Color }
+        else { 'DarkCyan' }
+    Write-Host $errorMessage -ForegroundColor $hostColor
+
     $stringOutput = try {
         $ErrorObject | Format-List -Force | Out-String
     } catch {
@@ -37,6 +46,9 @@ function Write-APIErrorObject {
     }
 
     $logContent = @"
+==== RESPONSE ERROR ====
+$errorMessage
+
 ==== OBJECT STRING ====
 $stringOutput
 
@@ -44,7 +56,7 @@ $stringOutput
 $propertyDump
 "@
     Write-Verbose $logContent
-    # Writing the log to disk and the host is opt-in, enabled by calling Set-HapiErrorsDirectory
+    # Detailed disk logging is opt-in, enabled by calling Set-HapiErrorsDirectory.
     if ([string]::IsNullOrWhiteSpace($script:HAPI_ERRORS_DIRECTORY)) { return }
 
     $SafeName = ($Name -replace '[\\/:*?"<>|]', '_') -replace '\s+', ''
@@ -52,13 +64,11 @@ $propertyDump
         $SafeName = $SafeName.Substring(0, 60)
     }
     $fullPath = Join-Path $script:HAPI_ERRORS_DIRECTORY "${SafeName}_error_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
-    Set-Content -Path $fullPath -Value $logContent -Encoding UTF8
-
-    if ($script:HAPI_ERROR_COLOR -and @("Black","DarkBlue","DarkGreen","DarkCyan","DarkRed","DarkMagenta","DarkYellow","Gray","DarkGray","Blue","Green","Cyan","Red","Magenta","Yellow","White") -contains $script:HAPI_ERROR_COLOR) {
-        Write-Host "$logContent`nError written to $fullPath" -ForegroundColor $script:HAPI_ERROR_COLOR
-    } elseif ($Color) {
-        Write-Host "$logContent`nError written to $fullPath" -ForegroundColor $Color
-    } else {
-        Write-Host "$logContent"
+    try {
+        Set-Content -LiteralPath $fullPath -Value $logContent -Encoding UTF8 -ErrorAction Stop
+        Write-Host "Error written to $fullPath" -ForegroundColor $hostColor
+    } catch {
+        # Diagnostics must not replace the request error or change the selected error mode.
+        Write-Verbose "Unable to write Hudu error log: $_"
     }
 }

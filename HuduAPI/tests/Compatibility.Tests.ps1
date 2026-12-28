@@ -41,6 +41,7 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
             $script:Int_HuduAPIKey = ConvertTo-SecureString 'key-A' -AsPlainText -Force
             $script:SKIP_HAPI_ERROR_RETRY = $false
             $script:SKIP_HAPI_POST_RETRY = $false
+            $script:HAPI_ERROR_MODE = $null
             $script:HAPI_RETRY_DELAY_SECONDS = 0
             $script:HAPI_RATE_LIMIT_WINDOW_SECONDS = $null
             $script:HAPI_ERRORS_DIRECTORY = $logs
@@ -161,6 +162,20 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
         $script:server.Requests[1].Query | Should -Be '?page=2&page_size=2'
     }
 
+    It 'retrieves password shares beyond the first full page using the default page size' {
+        $shares = @(1..1000 | ForEach-Object { @{ id = $_ } })
+        $script:server.Enqueue(200, (@{ shares = $shares } | ConvertTo-Json -Depth 3 -Compress))
+        $script:server.Enqueue(200, '{"shares":[{"id":1001}]}')
+
+        $result = @(Get-HuduPasswordShares -AssetPasswordId 42 -ErrorAction Stop)
+
+        $result.id | Should -Be @(1..1001)
+        $script:server.Requests.Count | Should -Be 2
+        $script:server.Requests[0].Path | Should -Be '/api/v1/asset_passwords/42/shares'
+        $script:server.Requests[0].Query | Should -Be '?page=1&page_size=1000'
+        $script:server.Requests[1].Query | Should -Be '?page=2&page_size=1000'
+    }
+
     It 'retries multipart uploads and then handles JSON normally' {
         $file = Join-Path $TestDrive 'attachment.txt'
         [IO.File]::WriteAllText($file, 'attachment café 雪', [Text.UTF8Encoding]::new($false))
@@ -184,6 +199,46 @@ Describe 'Existing request contracts over real HTTP' -Tag Offline {
         $script:server.Enqueue(500, '{"error":"failure"}')
         Invoke-ModuleHuduRequest -Resource '/failure' -ErrorAction Stop | Should -BeNullOrEmpty
         $script:server.Requests.Count | Should -Be 2
+    }
+
+    It 'prints the HTTP response body without enabling disk logging' {
+        & (Get-Module HuduAPI) { $script:HAPI_ERRORS_DIRECTORY = $null }
+        $script:server.Enqueue(422, '{"error":"first validation failure"}')
+        $script:server.Enqueue(422, '{"error":"final validation failure"}')
+        Invoke-ModuleHuduRequest -Resource '/invalid' -ErrorAction Stop | Should -BeNullOrEmpty
+        Should -Invoke Write-Host -ModuleName HuduAPI -Times 1 -Exactly -ParameterFilter { $Object -match 'first validation failure' }
+        Should -Invoke Write-Host -ModuleName HuduAPI -Times 1 -Exactly -ParameterFilter { $Object -match 'final validation failure' }
+        @(Get-ChildItem $script:logs -Filter '*.log').Count | Should -Be 0
+    }
+
+    It 'preserves the final HTTP status and body when throwing after retries' {
+        Set-HuduRequestOption -ErrorMode Throw | Out-Null
+        $script:server.Enqueue(500, '{"error":"temporary failure"}')
+        $script:server.Enqueue(422, '{"error":"final validation failure"}')
+        $caught = $null
+        try { Invoke-ModuleHuduRequest -Resource '/invalid' -ErrorAction SilentlyContinue }
+        catch { $caught = $_ }
+        $caught | Should -Not -BeNullOrEmpty
+        [int]$caught.Exception.Response.StatusCode | Should -Be 422
+        $caught.ErrorDetails.Message | Should -Match 'final validation failure'
+        $script:server.Requests.Count | Should -Be 2
+    }
+
+    It 'honors WriteError through a public command with ErrorAction Stop' {
+        Set-HuduRequestOption -ErrorMode WriteError | Out-Null
+        $script:server.Enqueue(500, '{"error":"first failure"}')
+        $script:server.Enqueue(500, '{"error":"final failure"}')
+        { Get-HuduCompanies -Id 42 -ErrorAction Stop } | Should -Throw '*500*'
+        $script:server.Requests.Count | Should -Be 2
+    }
+
+    It 'throws a skipped POST failure through the public API when explicitly configured' {
+        Set-HapiErrorsDirectory -Path $script:logs -SkipRetry $true -ErrorMode Throw | Out-Null
+        $script:server.Enqueue(422, '{"error":"duplicate relation"}')
+        { New-HuduRelation -FromableType Asset -FromableID 10 -ToableType Asset -ToableID 20 } | Should -Throw '*422*'
+        $script:server.Requests.Count | Should -Be 1
+        Should -Invoke Write-Host -ModuleName HuduAPI -Times 0 -Exactly
+        @(Get-ChildItem $script:logs -Filter '*.log').Count | Should -Be 0
     }
 
     It 'quietly skips duplicate relations and restores retries using an existing migration pattern' {
@@ -267,6 +322,7 @@ Describe 'Unchanged community migration statements in module scope' -Tag Offline
             $script:Int_HuduAPIKey = ConvertTo-SecureString 'synthetic-key' -AsPlainText -Force
             $script:SKIP_HAPI_ERROR_RETRY = $false
             $script:SKIP_HAPI_POST_RETRY = $false
+            $script:HAPI_ERROR_MODE = $null
             $script:HAPI_RETRY_DELAY_SECONDS = 0
             $script:HAPI_ERRORS_DIRECTORY = $logs
         } $script:server.BaseUrl $logs

@@ -18,7 +18,20 @@ Invoke-HuduRequest [[-Method] <String>] [[-Resource] <String>] [[-Params] <Hasht
 ```
 
 ## DESCRIPTION
-Calls Hudu API with token
+Calls Hudu API with token.
+
+Failed requests print their response body (or exception message) on the host stream, unless retries are skipped.
+By default, failures return null after one retry without emitting a PowerShell error, including under `-ErrorAction Stop`.
+404 responses return null without retrying. Rate-limited requests wait until the next configured window and retry once.
+
+Use `Set-HuduRequestOption -ErrorMode WriteError` to emit the final original error and honor `-ErrorAction`, or
+`Set-HuduRequestOption -ErrorMode Throw` to raise a terminating error that can be caught with `try/catch`.
+These modes apply after retries are exhausted, including skipped retries and 404 responses. Successful retries do not emit an error.
+
+`Set-HuduRequestOption -SkipRetry $true` suppresses ordinary retries and failure diagnostics for all methods;
+`-SkipPostRetry $true` applies only to POST requests. Rate-limit retries remain enabled.
+An explicitly selected `WriteError` or `Throw` mode still applies when diagnostics are suppressed.
+`Set-HapiErrorsDirectory` enables detailed log files and can set the same `SkipRetry` and `ErrorMode` options.
 
 ## EXAMPLES
 

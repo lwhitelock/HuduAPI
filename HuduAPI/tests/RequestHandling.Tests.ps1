@@ -125,7 +125,7 @@ Describe 'Existing asset identity' {
     }
 }
 
-Describe 'Legacy retries and optional diagnostics' {
+Describe 'Request retries, diagnostics, and error modes' {
     BeforeEach {
         $script:logDirectory = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         New-Item -ItemType Directory -Path $script:logDirectory | Out-Null
@@ -135,6 +135,7 @@ Describe 'Legacy retries and optional diagnostics' {
         $script:HAPI_ERROR_COLOR = $null
         $script:SKIP_HAPI_ERROR_RETRY = $false
         $script:SKIP_HAPI_POST_RETRY = $false
+        $script:HAPI_ERROR_MODE = $null
         $script:HAPI_RETRY_DELAY_SECONDS = 0
         $script:HAPI_RATE_LIMIT_WINDOW_SECONDS = $null
         Mock Get-HuduApiKey { ConvertTo-SecureString 'test-api-key' -AsPlainText -Force }
@@ -147,12 +148,16 @@ Describe 'Legacy retries and optional diagnostics' {
     It 'returns null quietly when <Option> skips retries, even with ErrorAction Stop' -ForEach @(
         @{ Option = 'SkipPostRetry' }
         @{ Option = 'SkipRetry' }
+        @{ Option = 'LegacySkipRetry' }
     ) {
         if ($Option -eq 'SkipPostRetry') {
             Set-HuduRequestOption -SkipPostRetry $true | Out-Null
             Set-HapiErrorsDirectory -Path $script:logDirectory | Out-Null
-        } else {
+        } elseif ($Option -eq 'LegacySkipRetry') {
             Set-HapiErrorsDirectory -Path $script:logDirectory -skipRetry $true | Out-Null
+        } else {
+            Set-HuduRequestOption -SkipRetry $true | Out-Null
+            Set-HapiErrorsDirectory -Path $script:logDirectory | Out-Null
         }
         @(Invoke-HuduRequest -Method POST -Resource '/api/v1/assets' -Body '{"secret":"body-secret"}' -ErrorAction Stop 2>&1 3>&1) |
             Should -BeNullOrEmpty
@@ -180,10 +185,168 @@ Describe 'Legacy retries and optional diagnostics' {
         Should -Invoke Invoke-RestMethod -Times 2 -Exactly
     }
 
-    It 'keeps failure diagnostics optional without configuring a log directory' {
+    It 'prints the exception without a log directory while preserving continuation under ErrorAction Stop' {
         Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop | Should -BeNullOrEmpty
         @(Get-ChildItem $script:logDirectory -Filter '*.log').Count | Should -Be 0
+        Should -Invoke Write-Host -Times 2 -Exactly -ParameterFilter { $Object -eq 'Simulated server failure' }
+    }
+
+    It 'prints response bodies from both attempts instead of only the HTTP status message' {
+        $script:attempt = 0
+        Mock Invoke-RestMethod {
+            $script:attempt++
+            $errorRecord = [Management.Automation.ErrorRecord]::new(
+                [InvalidOperationException]::new('Response status code does not indicate success: 422.'),
+                'HuduValidation', [Management.Automation.ErrorCategory]::InvalidOperation, $null)
+            $errorRecord.ErrorDetails = [Management.Automation.ErrorDetails]::new("validation body $script:attempt")
+            throw $errorRecord
+        }
+
+        Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop | Should -BeNullOrEmpty
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'validation body 1' }
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'validation body 2' }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like '*Response status code*' }
+    }
+
+    It 'prints 404 failures without retrying in the default mode' {
+        Mock Invoke-RestMethod { throw '404 (Not Found)' }
+        Invoke-HuduRequest -Resource '/api/v1/assets/404' -ErrorAction Stop | Should -BeNullOrEmpty
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq '404 (Not Found)' }
+    }
+
+    It 'keeps POST-only skipping separate from retries for other methods' {
+        Set-HuduRequestOption -SkipPostRetry $true | Out-Null
+        Invoke-HuduRequest -Method GET -Resource '/api/v1/assets' -ErrorAction Stop | Should -BeNullOrEmpty
+        Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+        Should -Invoke Write-Host -Times 2 -Exactly
+    }
+
+    It 'throws the final original error after retrying when Throw is enabled' {
+        Set-HuduRequestOption -ErrorMode Throw | Out-Null
+        $script:attempt = 0
+        $script:finalException = [InvalidOperationException]::new('Final failure')
+        Mock Invoke-RestMethod {
+            $script:attempt++
+            if ($script:attempt -eq 1) { throw 'Initial failure' }
+            $errorRecord = [Management.Automation.ErrorRecord]::new(
+                $script:finalException, 'FinalHuduFailure', [Management.Automation.ErrorCategory]::InvalidOperation, $null)
+            $errorRecord.ErrorDetails = [Management.Automation.ErrorDetails]::new('{"error":"final response body"}')
+            throw $errorRecord
+        }
+
+        $caught = $null
+        try { Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction SilentlyContinue }
+        catch { $caught = $_ }
+        $caught | Should -Not -BeNullOrEmpty
+        [object]::ReferenceEquals($caught.Exception, $script:finalException) | Should -BeTrue
+        $caught.FullyQualifiedErrorId | Should -BeLike 'FinalHuduFailure*'
+        $caught.ErrorDetails.Message | Should -Be '{"error":"final response body"}'
+        Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+    }
+
+    It 'emits one final error and continues when WriteError is enabled' {
+        Set-HuduRequestOption -ErrorMode WriteError | Out-Null
+        $result = @(Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Continue 2>&1)
+        $requestErrors = @($result | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+        $requestErrors.Count | Should -Be 1
+        $requestErrors[0].Exception.Message | Should -Be 'Simulated server failure'
+        $result | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | Should -BeNullOrEmpty
+        Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+    }
+
+    It 'honors ErrorAction Stop when WriteError is enabled' {
+        Set-HuduRequestOption -ErrorMode WriteError | Out-Null
+        { Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop } | Should -Throw '*Simulated server failure*'
+        Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+    }
+
+    It 'applies <Mode> to 404 without retrying' -ForEach @(
+        @{ Mode = 'WriteError' }; @{ Mode = 'Throw' }
+    ) {
+        Set-HuduRequestOption -ErrorMode $Mode | Out-Null
+        Mock Invoke-RestMethod { throw '404 (Not Found)' }
+        { Invoke-HuduRequest -Resource '/api/v1/assets/404' -ErrorAction Stop } | Should -Throw '*404*'
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'applies <Mode> when <Option> skips retrying, without printing or logging diagnostics' -ForEach @(
+        @{ Mode = 'WriteError'; Option = 'SkipRetry' }
+        @{ Mode = 'Throw'; Option = 'SkipRetry' }
+        @{ Mode = 'WriteError'; Option = 'SkipPostRetry' }
+        @{ Mode = 'Throw'; Option = 'SkipPostRetry' }
+    ) {
+        $options = @{$Option = $true}
+        Set-HuduRequestOption -ErrorMode $Mode @options | Out-Null
+        Set-HapiErrorsDirectory -Path $script:logDirectory | Out-Null
+        { Invoke-HuduRequest -Method POST -Resource '/api/v1/assets' -ErrorAction Stop } | Should -Throw '*Simulated server failure*'
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
         Should -Invoke Write-Host -Times 0 -Exactly
+        @(Get-ChildItem $script:logDirectory -Filter '*.log').Count | Should -Be 0
+    }
+
+    It 'does not emit an error when a retry succeeds in <Mode> mode' -ForEach @(
+        @{ Mode = 'WriteError' }; @{ Mode = 'Throw' }
+    ) {
+        Set-HuduRequestOption -ErrorMode $Mode | Out-Null
+        $script:attempt = 0
+        Mock Invoke-RestMethod {
+            $script:attempt++
+            if ($script:attempt -eq 1) { throw 'Temporary failure' }
+            @{ success = $true }
+        }
+        (Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop).success | Should -BeTrue
+        Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+    }
+
+    It 'keeps the request error mode when writing a diagnostic log fails in <Mode> mode' -ForEach @(
+        @{ Mode = 'Continue' }; @{ Mode = 'Throw' }
+    ) {
+        Set-HapiErrorsDirectory -Path $script:logDirectory -ErrorMode $Mode | Out-Null
+        Mock Set-Content { throw 'Log directory unavailable' }
+        if ($Mode -eq 'Continue') {
+            Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop | Should -BeNullOrEmpty
+        } else {
+            { Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop } | Should -Throw '*Simulated server failure*'
+        }
+        Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+        Should -Invoke Write-Host -Times 2 -Exactly -ParameterFilter { $Object -eq 'Simulated server failure' }
+    }
+
+    It 'shares retry and error settings between setters and preserves omitted options' {
+        Set-HuduRequestOption -SkipRetry $true -SkipPostRetry $true -ErrorMode Throw | Out-Null
+        $directoryOptions = Set-HapiErrorsDirectory -Path $script:logDirectory -Color Yellow
+        $directoryOptions.SkipRetry | Should -BeTrue
+        $directoryOptions.ErrorMode | Should -Be 'Throw'
+        $directoryOptions.Color | Should -Be 'Yellow'
+
+        Set-HapiErrorsDirectory -SkipRetry $false -ErrorMode WriteError | Out-Null
+        $options = Set-HuduRequestOption -RetryDelaySeconds 2
+        $options.SkipRetry | Should -BeFalse
+        $options.SkipPostRetry | Should -BeTrue
+        $options.ErrorMode | Should -Be 'WriteError'
+        $options.RetryDelaySeconds | Should -Be 2
+        $options.RateLimitWindowSeconds | Should -Be 300
+        (Set-HapiErrorsDirectory).ErrorMode | Should -Be 'WriteError'
+        Set-HuduRequestOption -ErrorMode Continue | Out-Null
+        Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop | Should -BeNullOrEmpty
+    }
+
+    It 'defaults to continuing and keeps existing positional request options' {
+        $options = Set-HuduRequestOption $true 2 60
+        $options.SkipPostRetry | Should -BeTrue
+        $options.RetryDelaySeconds | Should -Be 2
+        $options.RateLimitWindowSeconds | Should -Be 60
+        $options.SkipRetry | Should -BeFalse
+        $options.ErrorMode | Should -Be 'Continue'
+    }
+
+    It 'rejects unsupported error modes in both setters' {
+        { Set-HuduRequestOption -ErrorMode Unknown } | Should -Throw
+        { Set-HapiErrorsDirectory -Path $script:logDirectory -ErrorMode Unknown } | Should -Throw
     }
 
     It 'still retries a failed POST by default' {
@@ -205,5 +368,15 @@ Describe 'Legacy retries and optional diagnostics' {
         Invoke-HuduRequest -Resource '/api/v1/assets' -ErrorAction Stop | Should -BeNullOrEmpty
         Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq $Expected }
         Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+    }
+
+    It 'still retries rate-limited requests with SkipRetry and then applies Throw' {
+        Set-HuduRequestOption -SkipRetry $true -ErrorMode Throw | Out-Null
+        Mock Invoke-RestMethod { throw '429 (Too Many Requests)' }
+        { Invoke-HuduRequest -Resource '/api/v1/assets' } | Should -Throw '*429*'
+        Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+        Should -Invoke Start-Sleep -Times 1 -Exactly
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like 'Hudu API Rate limited*' }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -eq '429 (Too Many Requests)' }
     }
 }

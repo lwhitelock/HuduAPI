@@ -4,7 +4,9 @@ function Invoke-HuduRequest {
     Main Hudu API function
 
     .DESCRIPTION
-    Calls Hudu API with token
+    Calls Hudu API with token. Failed requests print the response body (or exception message), unless retries
+    are skipped. Returns null by default; Set-HuduRequestOption -ErrorMode WriteError or Throw opts into
+    emitting or throwing the final error after retries, including skipped retries and 404 responses.
 
     .PARAMETER Method
     GET,POST,DELETE,PUT,etc
@@ -37,7 +39,7 @@ function Invoke-HuduRequest {
         [string]$Body,
 
         [Parameter()]
-        [hashtable]$Form  
+        [hashtable]$Form
     )
 
     $HuduAPIKey = Get-HuduApiKey
@@ -59,7 +61,7 @@ function Invoke-HuduRequest {
     }
 
     if (($Script:Int_HuduCustomHeaders | Measure-Object).count -gt 0){
-        
+
         foreach($Entry in $Int_HuduCustomHeaders.GetEnumerator()) {
             $Headers[$Entry.Name] = $Entry.Value
         }
@@ -103,50 +105,57 @@ function Invoke-HuduRequest {
         Write-Verbose ( $Form | Out-String )
     }
 
-    try {
-        $Results = Invoke-RestMethod @RestMethod
-    } catch {
-        $errorMessage = $_.Exception.Message
-        if ($errorMessage -ilike '*Retry later*' -or $errorMessage -ilike '*429*Too Many Requests*') {
-            $windowLength = $script:HAPI_RATE_LIMIT_WINDOW_SECONDS ?? 300
-            $secondsIntoWindow = [int][math]::Floor((Get-Date).TimeOfDay.TotalSeconds) % $windowLength
-            $secondsUntilNextWindow = [math]::Max(0, $windowLength - $secondsIntoWindow)
+    $skipRetry = [bool]$script:SKIP_HAPI_ERROR_RETRY -or ($script:SKIP_HAPI_POST_RETRY -and $Method -eq 'POST')
+    $errorMode = $script:HAPI_ERROR_MODE ?? 'Continue'
+    for ($attempt = 0; $attempt -lt 2; $attempt++) {
+        try {
+            return Invoke-RestMethod @RestMethod -ErrorAction Stop
+        } catch {
+            $requestError = $_
+            $errorMessage = $requestError.Exception.Message
+            $rateLimited = $errorMessage -ilike '*Retry later*' -or $errorMessage -ilike '*429*Too Many Requests*'
+            $notFound = $errorMessage -ilike '*Not Found*'
+            # Rate-limit retries remain enabled even when other retries are skipped.
+            $retry = $attempt -eq 0 -and ($rateLimited -or (-not $skipRetry -and -not $notFound))
+            $retryDelay = $script:HAPI_RETRY_DELAY_SECONDS ?? 5
 
-            $jitter = Get-Random -Minimum 1 -Maximum 5
-            $totalSleep = [math]::Max(0, $secondsUntilNextWindow + $jitter)
-            Write-Host "Hudu API Rate limited; Sleeping for $totalSleep seconds to wait for next rate limit window..."
-            Start-Sleep -Seconds $totalSleep
-        } elseif ($errorMessage -ilike '*Not Found*') {
-            return $null
-        } else {
-            if (($script:SKIP_HAPI_ERROR_RETRY -and $true -eq $script:SKIP_HAPI_ERROR_RETRY) -or
-                ($script:SKIP_HAPI_POST_RETRY -and $Method -eq 'POST')) {
+            if (-not $skipRetry) {
+                $resolution = if (-not $retry) { 'No further retries.' }
+                    elseif ($rateLimited) { 'Waiting for the next rate limit window.' }
+                    else { "Trying again in $retryDelay seconds." }
+                $errorName = "$($resource ?? 'general')-$($method ?? 'unknown')"
+                if ($attempt -gt 0) { $errorName += '-retry' }
+                Write-APIErrorObject -Name $errorName -ErrorObject @{
+                    exception = $requestError
+                    request = "$Method $Uri"
+                    resolution = $resolution
+                }
+            }
+
+            if (-not $retry) {
+                switch ($errorMode) {
+                    'WriteError' { $PSCmdlet.WriteError($requestError) }
+                    'Throw' { $PSCmdlet.ThrowTerminatingError($requestError) }
+                }
                 return $null
             }
-            Write-APIErrorObject -name "$($resource ?? 'general')-$($method ?? 'unknown')" -ErrorObject @{
-                exception = $_
-                request = "$Method $Uri"
-                resolution = "Trying again in $($script:HAPI_RETRY_DELAY_SECONDS ?? 5) seconds."
-            }
-            Start-Sleep -Seconds ($script:HAPI_RETRY_DELAY_SECONDS ?? 5)
-        }
 
-        # The original retry used a fresh web request session as well.
-        Clear-HuduRequestCookies -Session $Script:Int_HuduWebSession
-        try {
-            $Results = Invoke-RestMethod @RestMethod
-        } catch {
-            Write-APIErrorObject -name "$($resource ?? 'general')-$($method ?? 'unknown')-retry" -ErrorObject @{
-                exception = $_
-                request = "$Method $Uri"
-                resolution = "Retry failed as well. Handle this error here or avoid it prior."
+            if ($rateLimited) {
+                $windowLength = $script:HAPI_RATE_LIMIT_WINDOW_SECONDS ?? 300
+                $secondsIntoWindow = [int][math]::Floor((Get-Date).TimeOfDay.TotalSeconds) % $windowLength
+                $secondsUntilNextWindow = [math]::Max(0, $windowLength - $secondsIntoWindow)
+                $jitter = Get-Random -Minimum 1 -Maximum 5
+                $totalSleep = [math]::Max(0, $secondsUntilNextWindow + $jitter)
+                Write-Host "Hudu API Rate limited; Sleeping for $totalSleep seconds to wait for next rate limit window..."
+                Start-Sleep -Seconds $totalSleep
+            } else {
+                Start-Sleep -Seconds $retryDelay
             }
-            return $null
+
+            # Clear response cookies before retrying while preserving connection reuse.
+            Clear-HuduRequestCookies -Session $Script:Int_HuduWebSession
         }
     }
-
-
-    $Results
 }
 
 function Clear-HuduRequestCookies {
